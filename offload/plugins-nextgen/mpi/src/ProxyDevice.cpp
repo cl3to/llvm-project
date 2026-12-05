@@ -330,6 +330,10 @@ struct ProxyDevice {
     int GPUSupport = RequestManager.queryGPUSupport();
 
     if (GPUSupport) {
+      if (auto Error =
+              co_await waitAsyncOpEnd(PluginId, DeviceId, HstAsyncInfoPtr);
+          Error)
+        co_return Error;
       RequestManager.receiveInBatchs(TgtPtr, Size);
     }
 
@@ -351,6 +355,11 @@ struct ProxyDevice {
             DeviceId, TgtPtr, DataHandler.HstPtr, Size,
             TgtAsyncInfo->AsyncInfoPtr.get());
       }
+
+      if (auto Error =
+              co_await waitAsyncOpEnd(PluginId, DeviceId, HstAsyncInfoPtr);
+          Error)
+        co_return Error;
     }
 
     // Event completion notification
@@ -384,6 +393,16 @@ struct ProxyDevice {
 
     if (GPUSupport && (Size > 1024)) {
 
+      // MPI accesses device memory directly. Complete pending GPU
+      // operations before exposing their results to MPI.
+      if (auto Error =
+              co_await waitAsyncOpEnd(PluginId, DeviceId, HstAsyncInfoPtr);
+          Error) {
+        REPORT("GPU-aware retrieve synchronization failed: %s\n",
+               toString(std::move(Error)).data());
+        DeviceOpStatus = false;
+      }
+
       RequestManager.send(&DeviceOpStatus, sizeof(bool), MPI_BYTE);
 
       if (!DeviceOpStatus)
@@ -416,6 +435,9 @@ struct ProxyDevice {
         co_return (co_await RequestManager);
 
       RequestManager.sendInBatchs(DataHandler.HstPtr, Size);
+
+      if (auto Error = co_await RequestManager; Error)
+        co_return Error;
     }
 
     // Event completion notification
@@ -482,6 +504,10 @@ struct ProxyDevice {
     int GPUSupport = RequestManager.queryGPUSupport();
 
     if (GPUSupport) {
+      if (auto Error =
+              co_await waitAsyncOpEnd(PluginId, DeviceId, HstAsyncInfoPtr);
+          Error)
+        co_return Error;
       // Set the Destination Rank in RequestManager
       RequestManager.OtherRank = DstRank;
 
@@ -550,11 +576,18 @@ struct ProxyDevice {
     int GPUSupport = RequestManager.queryGPUSupport();
 
     if (GPUSupport) {
+      if (auto Error =
+              co_await waitAsyncOpEnd(PluginId, DeviceId, HstAsyncInfoPtr);
+          Error)
+        co_return Error;
       // Set the Source Rank in RequestManager
       RequestManager.OtherRank = SrcRank;
 
       // Receive buffer from the Source device
       RequestManager.receiveInBatchs(DstBuffer, Size);
+
+      if (auto Error = co_await RequestManager; Error)
+        co_return Error;
     }
 
     else {
