@@ -508,20 +508,25 @@ struct MPIPluginTy : public GenericPluginTy {
 
   const char *getName() const override { return GETNAME(TARGET_NAME); }
 
-  /// This plugin does not support exchanging data between two devices.
+  /// Whether two devices can exchange data directly.
   bool isDataExchangable(int32_t SrcDeviceId, int32_t DstDeviceId) override {
-    bool QueryResult = false;
-
     int32_t SrcRank = -1, SrcDevId, DstRank = -1, DstDevId;
 
     std::tie(SrcRank, SrcDevId) = EventSystem.mapDeviceId(SrcDeviceId);
     std::tie(DstRank, DstDevId) = EventSystem.mapDeviceId(DstDeviceId);
 
-    // If the exchange is between different mpi processes, it is possible to
-    // perform the operation without consulting the devices
-    if ((SrcRank != -1) && (DstRank != -1) && (SrcRank != DstRank))
+    // Known rank pairs always have an exchange path: different mpi
+    // processes use the proxy relay (createExchangeEvent), while the
+    // same mpi process uses a LOCAL_EXCHANGE - a plain D2D issued by
+    // the proxy that owns both devices, with no network traffic.
+    // Returning false here would push omp_target_memcpy into the
+    // host-relay fallback, which for same-rank devices bounces the
+    // bytes across the network twice for a copy that is local.
+    if ((SrcRank != -1) && (DstRank != -1))
       return true;
 
+    // Unknown mapping: consult the server.
+    bool QueryResult = false;
     EventTy Event = EventSystem.createEvent(
         OriginEvents::isDataExchangable, EventTypeTy::IS_DATA_EXCHANGABLE,
         SrcDeviceId, DstDevId, &QueryResult);
