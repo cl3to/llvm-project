@@ -28,6 +28,7 @@
 /// interface.
 enum class DeviceLibIdTy : uint32_t {
   FFT = 0,
+  BLAS = 1,
 };
 
 /// Identifiers of the FFT routines. The values are part of the wire format
@@ -87,5 +88,82 @@ static_assert(sizeof(DeviceFFTExecC2CPayloadTy) == 32,
               "Unexpected DeviceFFTExecC2CPayloadTy layout");
 static_assert(sizeof(DeviceFFTDestroyPayloadTy) == 8,
               "Unexpected DeviceFFTDestroyPayloadTy layout");
+
+/// Identifiers of the BLAS/LAPACK routines. The values are part of the wire
+/// format and must never change. All the routines operate on single
+/// precision (S) matrices in column-major order, mirroring the cuBLAS
+/// legacy API.
+enum class DeviceBlasCallTy : uint32_t {
+  SPOTRF = 0, // Cholesky factorization (LAPACK, via cuSOLVER/hipSOLVER).
+  STRSM = 1,  // Triangular solve.
+  SSYRK = 2,  // Symmetric rank-k update.
+  SGEMM = 3,  // General matrix-matrix product.
+};
+
+/// Payload of the BLAS SPOTRF call. The result buffer receives an int64_t
+/// with the value of the LAPACK info flag (0 on success).
+struct DeviceBlasSpotrfPayloadTy {
+  void *A;      ///< Device pointer of the matrix, overwritten by the factor.
+  int32_t Uplo; ///< OMPX_DEVICE_FILL_MODE_LOWER or OMPX_DEVICE_FILL_MODE_UPPER.
+  int32_t N;    ///< Order of the matrix.
+  int32_t Lda;  ///< Leading dimension of A.
+  int32_t Reserved; ///< Padding, must be zero.
+};
+
+/// Payload of the BLAS STRSM call.
+struct DeviceBlasStrsmPayloadTy {
+  void *A;       ///< Device pointer of the triangular matrix.
+  void *B;       ///< Device pointer of the right-hand side / solution.
+  int32_t Side;  ///< OMPX_DEVICE_SIDE_LEFT or OMPX_DEVICE_SIDE_RIGHT.
+  int32_t Uplo;  ///< OMPX_DEVICE_FILL_MODE_LOWER or OMPX_DEVICE_FILL_MODE_UPPER.
+  int32_t Trans; ///< OMPX_DEVICE_OP_N, OMPX_DEVICE_OP_T or OMPX_DEVICE_OP_C.
+  int32_t Diag;  ///< OMPX_DEVICE_DIAG_NON_UNIT or OMPX_DEVICE_DIAG_UNIT.
+  int32_t M;     ///< Number of rows of B.
+  int32_t N;     ///< Number of columns of B.
+  int32_t Lda;   ///< Leading dimension of A.
+  int32_t Ldb;   ///< Leading dimension of B.
+  float Alpha;   ///< Scalar alpha.
+  uint32_t Reserved; ///< Padding, must be zero.
+};
+
+/// Payload of the BLAS SSYRK call.
+struct DeviceBlasSsyrkPayloadTy {
+  void *A;      ///< Device pointer of the input matrix.
+  void *C;      ///< Device pointer of the output matrix.
+  int32_t Uplo; ///< OMPX_DEVICE_FILL_MODE_LOWER or OMPX_DEVICE_FILL_MODE_UPPER.
+  int32_t Trans; ///< OMPX_DEVICE_OP_N, OMPX_DEVICE_OP_T or OMPX_DEVICE_OP_C.
+  int32_t N;     ///< Order of the matrix C.
+  int32_t K;     ///< Inner dimension.
+  int32_t Lda;   ///< Leading dimension of A.
+  int32_t Ldc;   ///< Leading dimension of C.
+  float Alpha;   ///< Scalar alpha.
+  float Beta;    ///< Scalar beta.
+};
+
+/// Payload of the BLAS SGEMM call.
+struct DeviceBlasSgemmPayloadTy {
+  void *A;       ///< Device pointer of the first factor.
+  void *B;       ///< Device pointer of the second factor.
+  void *C;       ///< Device pointer of the result.
+  int32_t TransA; ///< OMPX_DEVICE_OP_N, OMPX_DEVICE_OP_T or OMPX_DEVICE_OP_C.
+  int32_t TransB; ///< OMPX_DEVICE_OP_N, OMPX_DEVICE_OP_T or OMPX_DEVICE_OP_C.
+  int32_t M;      ///< Number of rows of C.
+  int32_t N;      ///< Number of columns of C.
+  int32_t K;      ///< Inner dimension.
+  int32_t Lda;    ///< Leading dimension of A.
+  int32_t Ldb;    ///< Leading dimension of B.
+  int32_t Ldc;    ///< Leading dimension of C.
+  float Alpha;    ///< Scalar alpha.
+  float Beta;     ///< Scalar beta.
+};
+
+static_assert(sizeof(DeviceBlasSpotrfPayloadTy) == 24,
+              "Unexpected DeviceBlasSpotrfPayloadTy layout");
+static_assert(sizeof(DeviceBlasStrsmPayloadTy) == 56,
+              "Unexpected DeviceBlasStrsmPayloadTy layout");
+static_assert(sizeof(DeviceBlasSsyrkPayloadTy) == 48,
+              "Unexpected DeviceBlasSsyrkPayloadTy layout");
+static_assert(sizeof(DeviceBlasSgemmPayloadTy) == 64,
+              "Unexpected DeviceBlasSgemmPayloadTy layout");
 
 #endif // _OMPTARGET_SHARED_DEVICE_LIB_CALLS_H_

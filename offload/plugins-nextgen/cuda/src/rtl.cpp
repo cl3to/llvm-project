@@ -20,6 +20,7 @@
 #include "Shared/Debug.h"
 #include "Shared/Environment.h"
 
+#include "DeviceBlas.h"
 #include "DeviceFFT.h"
 #include "GlobalHandler.h"
 #include "OpenMP/OMPT/Callback.h"
@@ -816,23 +817,31 @@ struct CUDADeviceTy : public GenericDeviceTy {
                           uint64_t PayloadSize, void *Result,
                           uint64_t ResultSize,
                           AsyncInfoWrapperTy &AsyncInfoWrapper) override {
-    if (LibId != DeviceLibIdTy::FFT)
+    if (LibId != DeviceLibIdTy::FFT && LibId != DeviceLibIdTy::BLAS)
       return Plugin::error(error::ErrorCode::UNSUPPORTED,
                            "unsupported device library %u", unsigned(LibId));
 
     if (auto Err = setContext())
       return Err;
 
-    // FFT executions are enqueued on the stream of the async info so that
-    // they are ordered with respect to the other device operations.
+    // Executions are enqueued on the stream of the async info so that they
+    // are ordered with respect to the other device operations.
     CUstream Stream = nullptr;
-    if (CallId == uint32_t(DeviceFFTCallTy::EXEC_C2C))
+    bool NeedsStream =
+        CallId == uint32_t(DeviceFFTCallTy::EXEC_C2C) ||
+        LibId == DeviceLibIdTy::BLAS;
+    if (NeedsStream)
       if (auto Err = getStream(AsyncInfoWrapper, Stream))
         return Err;
 
-    return FFTSupport.call(static_cast<DeviceFFTCallTy>(CallId), Payload,
-                           PayloadSize, Result, ResultSize,
-                           reinterpret_cast<void *>(Stream));
+    if (LibId == DeviceLibIdTy::FFT)
+      return FFTSupport.call(static_cast<DeviceFFTCallTy>(CallId), Payload,
+                             PayloadSize, Result, ResultSize,
+                             reinterpret_cast<void *>(Stream));
+
+    return BlasSupport.call(static_cast<DeviceBlasCallTy>(CallId), Payload,
+                            PayloadSize, Result, ResultSize,
+                            reinterpret_cast<void *>(Stream));
   }
 
   /// Submit data to the device (host to device transfer).
@@ -1280,6 +1289,15 @@ private:
   /// Support for device FFT calls through a cuFFT-compatible library.
   DeviceFFTSupportTy FFTSupport{
       {"libcufft.so.11", "libcufft.so.10", "libcufft.so"}, "cufft"};
+
+  /// Support for device BLAS/LAPACK calls through cuBLAS and cuSOLVER.
+  DeviceBlasSupportTy BlasSupport{{"libcublas.so.12", "libcublas.so.11",
+                                   "libcublas.so"},
+                                  "cublas",
+                                  {"libcusolver.so.11", "libcusolver.so"},
+                                  "cusolverDn",
+                                  {"libcuda.so.1", "libcuda.so"},
+                                  DeviceBlasRuntimeTy::CUDA};
 
   /// The device's context. This context should be set before performing
   /// operations on the device.

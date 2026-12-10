@@ -30,6 +30,7 @@
 #include "Shared/Utils.h"
 #include "Utils/ELF.h"
 
+#include "DeviceBlas.h"
 #include "DeviceFFT.h"
 #include "GlobalHandler.h"
 #include "OpenMP/OMPT/Callback.h"
@@ -2204,17 +2205,23 @@ struct AMDGPUDeviceTy : public GenericDeviceTy, AMDGenericDeviceTy {
                           uint64_t PayloadSize, void *Result,
                           uint64_t ResultSize,
                           AsyncInfoWrapperTy &AsyncInfoWrapper) override {
-    if (LibId != DeviceLibIdTy::FFT)
+    if (LibId != DeviceLibIdTy::FFT && LibId != DeviceLibIdTy::BLAS)
       return Plugin::error(error::ErrorCode::UNSUPPORTED,
                            "unsupported device library %u", unsigned(LibId));
 
     // The AMDGPU plugin manages HSA queues directly, which cannot be shared
-    // with the HIP runtime used by hipFFT. Executions therefore run on the
-    // HIP default stream and are awaited device-wide before returning, which
-    // keeps the synchronous semantics of the device library calls.
-    return FFTSupport.call(static_cast<DeviceFFTCallTy>(CallId), Payload,
-                           PayloadSize, Result, ResultSize,
-                           /*Stream=*/nullptr);
+    // with the HIP runtime used by hipFFT and hipBLAS. Executions therefore
+    // run on the HIP default stream and are awaited device-wide before
+    // returning, which keeps the synchronous semantics of the device library
+    // calls.
+    if (LibId == DeviceLibIdTy::FFT)
+      return FFTSupport.call(static_cast<DeviceFFTCallTy>(CallId), Payload,
+                             PayloadSize, Result, ResultSize,
+                             /*Stream=*/nullptr);
+
+    return BlasSupport.call(static_cast<DeviceBlasCallTy>(CallId), Payload,
+                            PayloadSize, Result, ResultSize,
+                            /*Stream=*/nullptr);
   }
 
   /// Load the binary image into the device and allocate an image object.
@@ -2860,6 +2867,14 @@ private:
       {"libhipfft.so.0", "libhipfft.so"},
       "hipfft",
       {"libamdhip64.so.1", "libamdhip64.so"}};
+
+  /// Support for device BLAS/LAPACK calls through hipBLAS and hipSOLVER.
+  DeviceBlasSupportTy BlasSupport{{"libhipblas.so.0", "libhipblas.so"},
+                                  "hipblas",
+                                  {"libhipsolver.so.0", "libhipsolver.so"},
+                                  "hipsolver",
+                                  {"libamdhip64.so.1", "libamdhip64.so"},
+                                  DeviceBlasRuntimeTy::HIP};
 
   /// Common method to invoke a single threaded constructor or destructor
   /// kernel by name.
